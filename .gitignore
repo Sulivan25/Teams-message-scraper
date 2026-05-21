@@ -1,0 +1,5 @@
+.env
+teams_profile/
+*.png
+__pycache__/
+*.pyc

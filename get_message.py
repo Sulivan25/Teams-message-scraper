@@ -10,6 +10,7 @@ import time
 import pytz
 import gspread
 import tempfile
+import traceback
 import undetected_chromedriver as uc
 import re
 import html
@@ -24,7 +25,11 @@ from selenium.webdriver.support import expected_conditions as EC
 
 from gspread_formatting import *
 
+from dotenv import load_dotenv
+load_dotenv()
+
 gc.disable()
+
 
 # =========================
 # CONFIG
@@ -70,7 +75,7 @@ def save_screenshot(driver, file_name="error.png"):
 def get_driver():
     options = uc.ChromeOptions()
 
-    options.add_argument("--headless=new")
+    #options.add_argument("--headless=new")
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
     options.add_argument("--disable-gpu")
@@ -82,6 +87,7 @@ def get_driver():
     proxy_url = os.getenv("PROXY_URL")
     if proxy_url:
         options.add_argument(f"--proxy-server={proxy_url}")
+        
 
     driver = uc.Chrome(options=options)
 
@@ -91,8 +97,99 @@ def get_driver():
 # =========================
 # LOGIN FROM SOURCE 1
 # =========================
+# =========================
+# LOGIN ĐÃ SỬA LỖI CHỜ VÂN TAY & STAY SIGNED IN
+# =========================
 def login():
     driver = get_driver()
+
+    driver.get("https://teams.microsoft.com/")
+    # Tăng thời gian chờ lên 60 giây để bạn thong thả chạm vân tay
+    wait = WebDriverWait(driver, 60) 
+
+    try:
+        print("⏳ Logging in... Đang kiểm tra luồng đăng nhập.")
+
+        # 1. Xử lý nút Sign in ban đầu (nếu có)
+        try:
+            sign_btn = WebDriverWait(driver, 5).until(
+                EC.element_to_be_clickable(
+                    (By.XPATH, '//button[contains(., "Sign in")] | //a[contains(., "Sign in")] | //button[contains(., "Đăng nhập")]')
+                )
+            )
+            sign_btn.click()
+        except:
+            pass
+
+        # 2. Ô nhập Email
+        email_box = wait.until(
+            EC.presence_of_element_located(
+                (By.CSS_SELECTOR, 'input[type="email"], input[name="loginfmt"]')
+            )
+        )
+        if not email:
+            print("❌ LỖI: Không tìm thấy tài khoản trong file .env! Vui lòng kiểm tra lại biến TEAMS_EMAIL.")
+            # Nếu không có email trong .env, Bot sẽ tạm dừng để bạn tự tay gõ vào Chrome
+            print("👉 HÀNH ĐỘNG: Hãy tự tay gõ Email của bạn vào trình duyệt để tiếp tục luồng vân tay...")
+        else:
+            email_box.send_keys(email)
+            email_box.send_keys(Keys.RETURN)
+            print(f"✅ Bot đã tự động điền Email: {email}")
+
+        time.sleep(3)
+
+        # 3. ĐOẠN ĐỢI BẠN CHẠM VÂN TAY / NHẬP PASS
+        print("👉 HÀNH ĐỘNG: Hãy chạm VÂN TAY hoặc thực hiện xác thực trên màn hình trình duyệt...")
+        
+        # Kiểm tra xem có ô Password hay màn hình Stay Signed In xuất hiện không
+        # Nếu bạn chạm vân tay xong xuôi, nó thường nhảy thẳng qua bước nhập Pass
+        try:
+            pass_box = WebDriverWait(driver, 10).until(
+                EC.presence_of_element_located(
+                    (By.CSS_SELECTOR, 'input[type="password"], input[name="passwd"]')
+                )
+            )
+            pass_box.send_keys(password)
+            pass_box.send_keys(Keys.RETURN)
+        except:
+            print("⚠️ Bỏ qua ô mật khẩu (có thể vân tay đã bypass qua thẳng)...")
+
+        # 4. XỬ LÝ CHUẨN MÀN HÌNH "Stay signed in?" (Hình ảnh image_6f4ee5.png)
+        try:
+            print("⏳ Đang quét tìm nút 'No' trên màn hình Stay signed in...")
+            # Cập nhật XPATH chuẩn cho nút "No" dựa theo DOM Microsoft mới nhất
+            no_btn_xpath = (
+                '//input[@id="idBtn_Back"] | '
+                '//input[@value="No"] | '
+                '//button[contains(., "No")] | '
+                '//input[@type="button" and @value="No"]'
+            )
+            no_btn = WebDriverWait(driver, 20).until(
+                EC.element_to_be_clickable((By.XPATH, no_btn_xpath))
+            )
+            no_btn.click()
+            print("✅ Đã tự động click nút 'No' thành công!")
+            time.sleep(3)
+        except Exception as stay_err:
+            print(f"⚠️ Không thấy hoặc không tương tác được màn hình Stay signed in, bỏ qua: {stay_err}")
+            pass
+
+        # 5. Đợi giao diện Teams mới (Thanh tìm kiếm) xuất hiện để xác nhận đăng nhập thành công hoàn toàn
+        print("⏳ Đang đợi giao diện Microsoft Teams tải...")
+        search_box_xpath = '//input[contains(@placeholder, "Search")] | //input[@data-tid="search-input"]'
+        WebDriverWait(driver, 45).until(
+            EC.presence_of_element_located((By.XPATH, search_box_xpath))
+        )
+
+        print("✅ Đăng nhập và xác thực hoàn tất! Sẵn sàng cào dữ liệu.")
+        return driver
+
+    except Exception as e:
+        save_screenshot(driver, "login_error.png")
+        print("❌ Login failed:", e)
+        driver.quit()
+        return None 
+        driver = get_driver()
 
     # Truy cập link chuẩn cho Work/School
     driver.get("https://teams.microsoft.com/")
@@ -293,8 +390,9 @@ def get_messages(driver, worksheet):
                 content = "\n".join([line for line in lines if line])
                 # ------------------------------------
                 data.append([name, date_str, time_str, content])
-            except:
-                continue
+            except Exception as msg_error:
+                print(f"❌ Lỗi đọc tin nhắn cụ thể: {msg_error}")
+                # continue
 
         save_to_excel(data, worksheet)
 
@@ -410,18 +508,23 @@ if __name__ == "__main__":
         group_names = get_all_groups(driver)
 
         for group in group_names:
+            print(f"\n===== {group} =====")
+
             try:
-                print(f"\n===== {group} =====")
-
                 create_worksheet(group)
+            except Exception as e:
+                print(f"⚠️ Lỗi tạo worksheet '{group}': {e}")
+                traceback.print_exc()
+                continue
 
+            try:
                 if open_chat_by_search(driver, group):
                     get_messages(driver, group)
-
-                time.sleep(3)
-
             except Exception as e:
-                print("Skip:", group, e)
+                print(f"⚠️ Lỗi cào dữ liệu '{group}': {e}")
+                traceback.print_exc()
+
+            time.sleep(3)
 
         driver.quit()
         print("✅ DONE")
