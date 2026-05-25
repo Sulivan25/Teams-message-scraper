@@ -87,9 +87,11 @@ def get_driver():
     proxy_url = os.getenv("PROXY_URL")
     if proxy_url:
         options.add_argument(f"--proxy-server={proxy_url}")
-        
 
-    driver = uc.Chrome(options=options)
+    profile_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "teams_profile")
+    options.add_argument(f"--user-data-dir={profile_path}")
+
+    driver = uc.Chrome(options=options, version_main=148)
 
     return driver
 
